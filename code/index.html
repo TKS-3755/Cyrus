@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Cyrus Shatranj</title>
+    <style>
+        body { font-family: Arial, sans-serif; display: flex; flex-direction: column; align-items: center; background: #222; color: #fff; }
+        .board { display: grid; grid-template-columns: repeat(8, 60px); grid-template-rows: repeat(8, 60px); border: 4px solid #444; margin-top: 20px; }
+        .square { width: 60px; height: 60px; display: flex; justify-content: center; align-items: center; font-size: 40px; cursor: pointer; user-select: none; }
+        .light { background-color: #f0d9b5; }
+        .dark { background-color: #b58863; }
+        .selected { background-color: #7b61ff !important; }
+        .piece { cursor: grab; }
+        #controls { margin-top: 20px; }
+        button { padding: 10px 20px; font-size: 16px; cursor: pointer; background: #4caf50; color: white; border: none; border-radius: 5px; margin: 0 5px; }
+        button:hover { background: #45a049; }
+    </style>
+</head>
+<body>
+    <h1>Cyrus Shatranj Engine</h1>
+    <div class="board" id="board"></div>
+    <div id="controls">
+        <button onclick="newGame()">New Game</button>
+        <button onclick="engineMove()">Force Engine Move</button>
+    </div>
+
+    <script>
+        const pieces = {
+            'r': '♜', 'n': '♞', 'b': '♝', 'q': '♛', 'k': '♚', 'p': '♟',
+            'R': '♖', 'N': '♘', 'B': '♗', 'Q': '♕', 'K': '♔', 'P': '♙', '.': ''
+        };
+        
+        let boardState = "rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR".split('/');
+        let selectedSquare = null;
+        let moveHistory = [];
+
+        function drawBoard() {
+            const boardDiv = document.getElementById('board');
+            boardDiv.innerHTML = '';
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    let sq = document.createElement('div');
+                    sq.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
+                    sq.dataset.r = r; sq.dataset.c = c;
+                    
+                    let p = boardState[r][c];
+                    if (p !== '.') {
+                        let span = document.createElement('span');
+                        span.className = 'piece';
+                        span.innerText = pieces[p];
+                        if (p === p.toUpperCase()) span.style.color = '#fff';
+                        else span.style.color = '#000';
+                        sq.appendChild(span);
+                    }
+
+                    sq.onclick = () => handleSquareClick(r, c);
+                    boardDiv.appendChild(sq);
+                }
+            }
+        }
+
+        function handleSquareClick(r, c) {
+            if (selectedSquare) {
+                let fromStr = String.fromCharCode(97 + selectedSquare.c) + (8 - selectedSquare.r);
+                let toStr = String.fromCharCode(97 + c) + (8 - r);
+                let move = fromStr + toStr;
+                
+                let p = boardState[selectedSquare.r][selectedSquare.c];
+                let row = boardState[selectedSquare.r].split('');
+                row[selectedSquare.c] = '.';
+                boardState[selectedSquare.r] = row.join('');
+                
+                let targetRow = boardState[r].split('');
+                targetRow[c] = p;
+                boardState[r] = targetRow.join('');
+                
+                moveHistory.push(move);
+                selectedSquare = null;
+                drawBoard();
+                
+                engineMove();
+            } else {
+                if (boardState[r][c] !== '.') {
+                    selectedSquare = {r, c};
+                    drawBoard();
+                    document.querySelector(`[data-r='${r}'][data-c='${c}']`).classList.add('selected');
+                }
+            }
+        }
+
+        function engineMove() {
+            document.getElementById('status').innerText = "Engine is thinking...";
+            fetch('http://localhost:5000/move', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ moves: moveHistory.join(' ') })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if(data.bestmove && data.bestmove !== "0000") {
+                    applyEngineMove(data.bestmove);
+                } else {
+                    document.getElementById('status').innerText = "Game Over!";
+                }
+            })
+            .catch(err => {
+                document.getElementById('status').innerText = "Error connecting to engine.";
+            });
+        }
+
+        function applyEngineMove(moveStr) {
+            let sc = moveStr.charCodeAt(0) - 97;
+            let sr = 8 - parseInt(moveStr[1]);
+            let ec = moveStr.charCodeAt(2) - 97;
+            let er = 8 - parseInt(moveStr[3]);
+
+            let p = boardState[sr][sc];
+            let row = boardState[sr].split('');
+            row[sc] = '.';
+            boardState[sr] = row.join('');
+            
+            let targetRow = boardState[er].split('');
+            targetRow[ec] = p;
+            boardState[er] = targetRow.join('');
+
+            moveHistory.push(moveStr);
+            drawBoard();
+            document.getElementById('status').innerText = "Your turn";
+        }
+
+function newGame() {
+            boardState = "rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR".split('/');
+            moveHistory = [];
+            fetch('http://localhost:5000/newgame', { method: 'POST' })
+            .then(() => {
+                drawBoard();
+                document.getElementById('status').innerText = "White to move";
+            })
+            .catch(err => {
+                document.getElementById('status').innerText = "Error connecting to engine.";
+            });
+        }
+        drawBoard();
+    </script>
+</body>
+</html>
